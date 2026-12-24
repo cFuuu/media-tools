@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>影片下載</title>
+<title>影音工具</title>
 <link rel="icon" href="data:,">
 <style>
 :root { color-scheme: light dark; --bg: light-dark(#f4f6f5, #141817); --card: light-dark(#fff, #1e2423);
@@ -34,11 +34,44 @@ li { background: var(--card); border: 1px solid var(--line); border-radius: 8px;
 progress { width: 100%; height: 8px; accent-color: var(--accent); }
 .meta { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .error .meta { color: var(--bad); }
+.tabs { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--line); margin-bottom: 24px; }
+.tabs button { background: none; border: 0; border-bottom: 3px solid transparent; border-radius: 0; padding: 10px 16px; font-size: 18px; color: var(--muted); }
+.tabs [aria-selected=true] { color: var(--text); border-color: var(--accent); font-weight: 600; }
+.picker { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.picker [aria-pressed=true] { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+input { font: inherit; color: var(--text); background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; }
+input[type=checkbox] { accent-color: var(--accent); width: 18px; height: 18px; margin: 0; }
+input[type=color] { padding: 2px; height: 42px; width: 64px; display: block; }
+input[type=number] { width: 120px; }
+.grid { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 14px; align-items: end; }
+.grid > .wide { flex: 1 1 100%; }
+.grid label > input:not([type=checkbox]):not([type=color]) { display: block; font-size: 16px; }
+.path { display: flex; gap: 8px; }
+.path input { flex: 1; min-width: 0; }
+.path button { flex: none; }
+.check { display: flex; align-items: center; gap: 8px; color: var(--text); font-size: 16px; min-height: 42px; }
+.checks { display: flex; flex-wrap: wrap; gap: 4px 16px; border: 0; padding: 0; margin: 0; }
+legend { font-size: 14px; color: var(--muted); padding: 0; }
+details { margin-top: 16px; border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; }
+summary { cursor: pointer; }
+.preview { background: var(--card); border: 2px solid var(--accent); border-radius: 8px; padding: 16px; margin-top: 16px; }
+.preview h2 { margin: 0 0 6px; }
+.preview table { width: 100%; border-collapse: collapse; font-size: 14px; margin: 10px 0; }
+.preview td { border-top: 1px solid var(--line); padding: 4px 8px 4px 0; overflow-wrap: anywhere; vertical-align: top; }
+.warn, .bad { color: var(--bad); }
+.buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+[hidden] { display: none !important; }
 </style>
 </head>
 <body>
 <main>
-  <h1>影片下載</h1>
+  <h1>影音工具</h1>
+  <div class="tabs" role="tablist">
+    <button type="button" role="tab" data-tab="download" aria-controls="tab-download">影片下載</button>
+    <button type="button" role="tab" data-tab="photo" aria-controls="tab-tools">照片整理</button>
+    <button type="button" role="tab" data-tab="media" aria-controls="tab-tools">影片與 GIF</button>
+  </div>
+  <section id="tab-download" role="tabpanel">
   <form id="form">
     <textarea id="urls" aria-label="影片連結" placeholder="貼上 YouTube、IG Reels、FB 等連結，貼上後會自動開始下載" autofocus></textarea>
     <div class="row">
@@ -66,6 +99,17 @@ progress { width: 100%; height: 8px; accent-color: var(--accent); }
   <div class="bar-row"><h2>下載清單</h2><button id="open" type="button">開啟資料夾</button></div>
   <p id="empty" class="hint">還沒有下載項目。</p>
   <ul id="list"></ul>
+  </section>
+  <section id="tab-tools" role="tabpanel" hidden>
+    <div id="picker" class="picker"></div>
+    <p id="desc" class="hint"></p>
+    <form id="tool-form"></form>
+    <p id="tool-msg" class="bad" role="alert"></p>
+    <div id="preview" class="preview" aria-live="polite" hidden></div>
+    <div class="bar-row"><h2>處理清單</h2><button id="undo" type="button" hidden></button></div>
+    <p id="tool-empty" class="hint">還沒有處理項目。</p>
+    <ul id="tool-list"></ul>
+  </section>
 </main>
 <script>
 const $ = id => document.getElementById(id);
@@ -83,7 +127,9 @@ for (const id of ['format', 'cookies']) {
 
 async function post(path, data = {}) {
   const res = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-App': 'yt-dlp-web' }, body: JSON.stringify(data) });
-  if (!res.ok) throw new Error((await res.json()).error);
+  const body = await res.json();
+  if (!res.ok) throw new Error(body.error);
+  return body;
 }
 
 async function submit() {
@@ -154,6 +200,326 @@ $('form').onsubmit = e => { e.preventDefault(); submit(); };
 $('urls').onpaste = () => setTimeout(() => { if (/https?:\/\//.test($('urls').value)) submit(); });
 $('open').onclick = () => post('/api/open').catch(e => { $('msg').textContent = e.message; });
 (async function poll() { await refresh(); setTimeout(poll, 700); })();
+</script>
+<script>
+// ---------- 照片整理、影片與 GIF ----------
+const RECURSIVE = { key: 'recursive', type: 'check', label: '含子資料夾', value: true };
+const EXCLUDE = { key: 'exclude', type: 'text', label: '排除檔名包含（多個用逗號分隔）', value: '', placeholder: '例如 plate' };
+const RANGE = [
+  { key: 'start_time', type: 'text', label: '開始時間', value: '', placeholder: '例如 0:10' },
+  { key: 'end_time', type: 'text', label: '結束時間', value: '', placeholder: '留空為到結尾' }];
+const PACE = value => [
+  { key: 'pace', type: 'number', label: '速度', value, step: 'any' },
+  { key: 'pace_unit', type: 'select', label: '單位', value: 'sec', options: [['sec', '每張停留幾秒'], ['fps', '每秒幾張']] }];
+const LOOP = { key: 'loop', type: 'check', label: '循環播放', value: true };
+const WIDTH = { key: 'width', type: 'number', label: '寬度（像素）', value: 480 };
+const numbered = v => v.naming === 'number';
+const PRESETS = {
+  high: { quality: 95, max_side: 0, strip_gps: false },
+  normal: { quality: 85, max_side: 0, strip_gps: false },
+  share: { quality: 80, max_side: 2048, strip_gps: true },
+};
+const TOOLS = {
+  convert: { tab: 'photo', name: '轉成 JPG', desc: '把 PNG、WebP、HEIC 等圖片轉成 JPG，輸出到新資料夾，原檔不變。保留拍攝日期並轉正方向。',
+    fields: [
+      { key: 'source', type: 'folder', label: '圖片資料夾' },
+      { key: 'preset', type: 'select', label: '畫質', value: 'high', options: [['high', '高畫質'], ['normal', '一般（檔案較小）'], ['share', '分享（縮小並移除位置）'], ['custom', '自訂']] },
+      { key: 'naming', type: 'select', label: '檔名', value: 'keep', options: [['keep', '保留原檔名'], ['number', '重新編號']] },
+      RECURSIVE,
+      { key: 'prefix', type: 'text', label: '編號前綴', value: '', show: numbered },
+      { key: 'start', type: 'number', label: '起始數字', value: 1, show: numbered },
+      { key: 'digits', type: 'number', label: '位數（0 為自動）', value: 4, show: numbered }],
+    advanced: [
+      { key: 'quality', type: 'number', label: '品質（60–95）', value: 95 },
+      { key: 'max_side', type: 'number', label: '長邊上限（0 為不縮小）', value: 0 },
+      { key: 'min_side', type: 'number', label: '略過長邊小於（像素）', value: 0 },
+      { key: 'background', type: 'color', label: '透明背景填色', value: '#ffffff' },
+      { key: 'strip_gps', type: 'check', label: '移除 GPS 位置', value: false },
+      { key: 'reencode', type: 'check', label: 'JPG 也重新轉存（iPhone 相容）', value: false },
+      { ...EXCLUDE, wide: true },
+      { key: 'formats', type: 'checks', label: '只處理這些格式', value: ['jpg', 'png', 'webp', 'heic', 'bmp', 'tiff'],
+        options: [['jpg', 'JPG'], ['png', 'PNG'], ['webp', 'WebP'], ['heic', 'HEIC'], ['bmp', 'BMP'], ['tiff', 'TIFF']] }] },
+  renumber: { tab: 'photo', name: '重新編號', desc: '依檔名順序把圖片改成 1、2、3…，每個子資料夾各自從頭編號。會直接更改原檔名，可復原上一次。',
+    fields: [
+      { key: 'source', type: 'folder', label: '圖片資料夾' },
+      { key: 'prefix', type: 'text', label: '前綴', value: '', placeholder: '例如 旅行_' },
+      { key: 'start', type: 'number', label: '起始數字', value: 1 },
+      { key: 'digits', type: 'number', label: '位數（0 為自動）', value: 0 }, RECURSIVE],
+    advanced: [{ ...EXCLUDE, wide: true }] },
+  collect: { tab: 'photo', name: '集中圖片', desc: '把多個資料夾的圖片複製到同一處，原檔不變。同名檔內容相同就跳過，不同則加上 _2。',
+    fields: [
+      { key: 'sources', type: 'folders', label: '來源資料夾' },
+      { key: 'target', type: 'folder', label: '目的資料夾' }, { ...EXCLUDE, wide: true }, RECURSIVE] },
+  copy_new: { tab: 'photo', name: '只複製新圖片', desc: '以檔名比對，只複製「比對資料夾」裡沒有的圖片，原檔不變。',
+    fields: [
+      { key: 'source', type: 'folder', label: '來源資料夾' },
+      { key: 'check', type: 'folder', label: '比對資料夾（已經有的圖片）' },
+      { key: 'target', type: 'folder', label: '目的資料夾' }, RECURSIVE],
+    advanced: [{ ...EXCLUDE, wide: true }] },
+  video_to_images: { tab: 'media', name: '影片 → 照片', desc: '把影片切成照片，存到影片旁邊的新資料夾。',
+    fields: [
+      { key: 'source', type: 'file', label: '影片' },
+      { key: 'rate', type: 'number', label: '擷取頻率', value: 1, step: 'any' },
+      { key: 'rate_unit', type: 'select', label: '單位', value: 'fps', options: [['fps', '每秒幾張'], ['sec', '每幾秒一張']] },
+      { key: 'format', type: 'select', label: '格式', value: 'jpg', options: [['jpg', 'JPG'], ['png', 'PNG（檔案較大）']] }, ...RANGE] },
+  images_to_video: { tab: 'media', name: '照片 → 影片', desc: '依檔名順序把照片做成 MP4。尺寸不同的照片會等比例縮放並補黑邊。',
+    fields: [
+      { key: 'source', type: 'folder', label: '照片資料夾' }, ...PACE(2),
+      { key: 'size', type: 'select', label: '解析度', value: 'auto', options: [['auto', '依第一張照片'], ['1920x1080', '1920×1080 橫式'], ['1280x720', '1280×720 橫式'], ['1080x1920', '1080×1920 直式'], ['1080x1080', '1080×1080 方形']] }, RECURSIVE],
+    advanced: [{ ...EXCLUDE, wide: true }] },
+  images_to_gif: { tab: 'media', name: '照片 → GIF', desc: '依檔名順序把照片做成 GIF。',
+    fields: [{ key: 'source', type: 'folder', label: '照片資料夾' }, ...PACE(0.5), WIDTH, LOOP, RECURSIVE],
+    advanced: [{ ...EXCLUDE, wide: true }] },
+  video_to_gif: { tab: 'media', name: '影片 → GIF', desc: '把影片的一小段做成 GIF，建議 10 秒以內。',
+    fields: [{ key: 'source', type: 'file', label: '影片' }, ...RANGE,
+      { key: 'fps', type: 'number', label: '每秒張數', value: 10, step: 'any' }, WIDTH, LOOP] },
+};
+const TASK_LABEL = { queued: '排隊中', running: '處理中', done: '完成', error: '失敗', cancelled: '已取消' };
+let tool = null, values = {}, previewToken = 0, lastState = '';
+
+const allFields = t => [...t.fields, ...(t.advanced || [])];
+const button = (text, onclick, cls) => { const b = el('button', cls, text); b.type = 'button'; b.onclick = onclick; return b; };
+const showError = e => { $('tool-msg').textContent = e.message; };
+const size = n => n < 1048576 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1048576).toFixed(1)} MB`;
+
+function loadValues(id) {
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem(`tool.${id}`)) || {}; } catch {}
+  return Object.fromEntries(allFields(TOOLS[id]).map(f => [f.key, saved[f.key] ?? f.value ?? (f.type === 'folders' ? [] : '')]));
+}
+
+function setValue(key, value) {
+  values[key] = value;
+  if (tool === 'convert') {
+    if (key === 'preset' && PRESETS[value]) Object.assign(values, PRESETS[value]);
+    else if (key in PRESETS.high) values.preset = 'custom';
+  }
+  localStorage.setItem(`tool.${tool}`, JSON.stringify(values));
+  clearPreview();
+  syncForm();
+}
+
+// 只更新既有欄位的值與顯示狀態，不重建，避免輸入中失去焦點
+function syncForm() {
+  for (const f of allFields(TOOLS[tool])) {
+    const box = $('tool-form').querySelector(`[data-key=${f.key}]`);
+    if (f.show) box.hidden = !f.show(values);
+    const input = box.querySelector('input, select');
+    if (!input || input === document.activeElement || ['folders', 'checks'].includes(f.type)) continue;
+    if (f.type === 'check') input.checked = values[f.key]; else input.value = values[f.key];
+  }
+}
+
+async function pick(kind, title, initial) {
+  $('tool-msg').textContent = '';
+  try { return (await post('/api/tools/pick', { kind, title: `選擇${title}`, initial: initial || '' })).path; }
+  catch (e) { showError(e); return ''; }
+}
+
+function makeField(f) {
+  if (f.type === 'folder' || f.type === 'file') {
+    const box = el('div', 'wide'), label = el('label', '', f.label), row = el('div', 'path'), input = el('input');
+    input.id = `f-${f.key}`; label.htmlFor = input.id;
+    input.placeholder = '按「選擇」，或直接貼上路徑';
+    input.oninput = () => setValue(f.key, input.value);
+    row.append(input, button('選擇', async () => {
+      const path = await pick(f.type, f.label, values[f.key]);
+      if (path) { setValue(f.key, path); input.value = path; }
+    }));
+    box.append(label, row);
+    return box;
+  }
+  if (f.type === 'folders') {
+    const box = el('div', 'wide'), list = el('div');
+    const draw = () => list.replaceChildren(...values[f.key].map((path, i) => {
+      const row = el('div', 'path'), input = el('input');
+      input.value = path; input.setAttribute('aria-label', `${f.label} ${i + 1}`);
+      input.oninput = () => setValue(f.key, values[f.key].map((p, n) => n === i ? input.value : p));
+      row.style.marginBottom = '8px';
+      row.append(input, button('移除', () => { setValue(f.key, values[f.key].filter((_, n) => n !== i)); draw(); }));
+      return row;
+    }));
+    const buttons = el('div', 'buttons');
+    buttons.append(button('加入資料夾', async () => {
+      const path = await pick('folder', f.label, values[f.key].at(-1));
+      if (path && !values[f.key].includes(path)) { setValue(f.key, [...values[f.key], path]); draw(); }
+    }), button('手動輸入', () => { setValue(f.key, [...values[f.key], '']); draw(); list.lastChild.firstChild.focus(); }));
+    box.append(el('label', '', `${f.label}（可加入多個）`), list, buttons);
+    draw();
+    return box;
+  }
+  if (f.type === 'checks') {
+    const set = el('fieldset', 'checks wide');
+    set.append(el('legend', '', f.label), ...f.options.map(([value, text]) => {
+      const label = el('label', 'check'), input = el('input');
+      input.type = 'checkbox'; input.checked = values[f.key].includes(value);
+      input.onchange = () => {
+        const next = f.options.map(o => o[0]).filter(o => o === value ? input.checked : values[f.key].includes(o));
+        if (next.length) setValue(f.key, next); else input.checked = true;
+      };
+      label.append(input, text);
+      return label;
+    }));
+    return set;
+  }
+  const label = el('label', f.type === 'check' ? 'check' : f.wide ? 'wide' : '');
+  const input = el(f.type === 'select' ? 'select' : 'input');
+  if (f.type === 'check') {
+    input.type = 'checkbox';
+    input.onchange = () => setValue(f.key, input.checked);
+    label.append(input, f.label);
+    return label;
+  }
+  if (f.type === 'select') input.append(...f.options.map(([value, text]) => new Option(text, value)));
+  else { input.type = f.type; if (f.step) input.step = f.step; if (f.placeholder) input.placeholder = f.placeholder; }
+  if (f.wide) input.style.width = '100%';
+  input[f.type === 'select' ? 'onchange' : 'oninput'] = () => setValue(f.key, input.value);
+  label.append(f.label, input);
+  return label;
+}
+
+function selectTool(id) {
+  tool = id;
+  const t = TOOLS[id];
+  values = loadValues(id);
+  localStorage.setItem(`last.${t.tab}`, id);
+  $('picker').replaceChildren(...Object.entries(TOOLS).filter(([, x]) => x.tab === t.tab).map(([key, x]) => {
+    const b = button(x.name, () => selectTool(key));
+    b.setAttribute('aria-pressed', key === id);
+    return b;
+  }));
+  $('desc').textContent = t.desc;
+  const build = fields => {
+    const grid = el('div', 'grid');
+    grid.append(...fields.map(f => { const node = makeField(f); node.dataset.key = f.key; return node; }));
+    return grid;
+  };
+  const parts = [build(t.fields)];
+  if (t.advanced) {
+    const more = el('details');
+    more.append(el('summary', '', '進階設定'), build(t.advanced));
+    parts.push(more);
+  }
+  const row = el('div', 'row'), go = el('button', 'primary', '預覽');
+  go.id = 'go';
+  row.append(go);
+  $('tool-form').replaceChildren(...parts, row);
+  $('tool-msg').textContent = '';
+  clearPreview();
+  syncForm();
+  renderUndo();
+}
+
+function clearPreview() {
+  previewToken++;
+  $('preview').hidden = true;
+  const go = $('go');
+  if (go) { go.disabled = false; go.textContent = '預覽'; }
+}
+
+async function showPreview() {
+  clearPreview();
+  $('tool-msg').textContent = '';
+  const token = previewToken, request = { tool, options: structuredClone(values) };
+  $('go').disabled = true; $('go').textContent = '讀取中…';
+  let p;
+  try { p = await post('/api/tools/preview', request); }
+  catch (e) { if (token === previewToken) { clearPreview(); showError(e); } return; }
+  if (token !== previewToken) return;
+  $('go').disabled = false; $('go').textContent = '重新預覽';
+  const box = $('preview'), nodes = [];
+  const about = request.tool.startsWith('video') ? '約 ' : '';
+  nodes.push(el('h2', '', `預覽：${about}${p.count} 張${p.skipped ? `，跳過 ${p.skipped} 張` : ''}`));
+  if (p.note) nodes.push(el('div', '', p.note));
+  nodes.push(el('div', 'meta', `輸出位置：${p.output}`), ...p.warnings.map(w => el('div', 'warn', `⚠ ${w}`)));
+  const table = rows => {
+    const node = el('table');
+    for (const cells of rows) node.insertRow().append(...cells.map(c => el('td', '', c)));
+    return node;
+  };
+  if (p.samples.length) nodes.push(table(p.samples.map(([a, b]) => [a, `→ ${b}`])));
+  if (p.count > p.samples.length && p.samples.length > 1) nodes.push(el('div', 'hint', `只列出前 ${p.samples.length} 筆`));
+  if (p.trial.length) nodes.push(el('div', '', '試轉檔案大小'),
+    table(p.trial.map(t => [t.name, t.error ? `無法讀取：${t.error}` : `${size(t.before)} → ${size(t.after)}`])));
+  if (p.count) {
+    const row = el('div', 'row');
+    const run = button('開始', async () => {
+      run.disabled = true;
+      try { await post('/api/tools/run', request); clearPreview(); refreshTools(); }
+      catch (e) { run.disabled = false; showError(e); }
+    }, 'primary');
+    row.append(run);
+    nodes.push(row);
+  } else nodes.push(el('div', '', '沒有需要處理的檔案。'));
+  box.replaceChildren(...nodes);
+  box.hidden = false;
+  box.scrollIntoView({ block: 'nearest' });
+}
+
+function renderTasks(tasks) {
+  $('tool-empty').hidden = tasks.length > 0;
+  $('tool-list').replaceChildren(...tasks.map(t => {
+    const li = el('li', t.status), top = el('div', 'top'), ended = !['queued', 'running'].includes(t.status);
+    top.append(el('div', 'title', t.name));
+    if (!ended) top.append(button('取消', () => post('/api/tools/cancel', { id: t.id }).then(refreshTools, showError)));
+    else if (t.done) top.append(button('開啟結果', () => post('/api/tools/open', { id: t.id }).catch(showError)));
+    li.append(top);
+    if (!ended) {
+      const bar = el('progress'); bar.max = 100; bar.value = t.percent;
+      bar.setAttribute('aria-label', '處理進度');
+      li.append(bar);
+    }
+    let text = TASK_LABEL[t.status];
+    if (t.status === 'running') text += ` ${t.percent}%`;
+    if (t.status === 'done' || (t.status === 'cancelled' && t.done)) text += `：成功 ${t.done}，跳過 ${t.skipped}，失敗 ${t.failed_count}`;
+    if (t.status === 'error') text += `：${t.error}`;
+    li.append(el('div', 'meta', text), el('div', 'meta', t.output));
+    if (t.failed.length) {
+      const more = el('details');
+      more.append(el('summary', 'bad', `失敗清單（${t.failed_count}）`), ...t.failed.map(f => el('div', 'meta', f)));
+      li.append(more);
+    }
+    return li;
+  }));
+}
+
+let undoInfo = null;
+function renderUndo() {
+  $('undo').hidden = tool !== 'renumber' || !undoInfo;
+  if (undoInfo) { $('undo').textContent = `復原上一次編號（${undoInfo.count} 張）`; $('undo').title = undoInfo.folder; }
+}
+
+async function refreshTools() {
+  try {
+    const state = await (await fetch('/api/tools/state')).json(), now = JSON.stringify(state);
+    if (now === lastState) return;
+    lastState = now; undoInfo = state.undo;
+    renderTasks(state.tasks); renderUndo();
+  } catch { showError(new Error('連不上本機程式，請重新執行 start.bat。')); }
+}
+
+function selectTab(tab) {
+  localStorage.setItem('tab', tab);
+  for (const b of document.querySelectorAll('[role=tab]')) b.setAttribute('aria-selected', b.dataset.tab === tab);
+  $('tab-download').hidden = tab !== 'download';
+  $('tab-tools').hidden = tab === 'download';
+  if (tab === 'download') return;
+  const saved = localStorage.getItem(`last.${tab}`);
+  selectTool(TOOLS[saved]?.tab === tab ? saved : Object.keys(TOOLS).find(k => TOOLS[k].tab === tab));
+}
+
+for (const b of document.querySelectorAll('[role=tab]')) b.onclick = () => selectTab(b.dataset.tab);
+$('tool-form').onsubmit = e => { e.preventDefault(); showPreview(); };
+$('undo').onclick = async () => {
+  $('undo').disabled = true;
+  try { await post('/api/tools/undo'); $('tool-msg').textContent = ''; clearPreview(); }
+  catch (e) { showError(e); }
+  $('undo').disabled = false;
+  refreshTools();
+};
+const savedTab = localStorage.getItem('tab');
+selectTab(['photo', 'media'].includes(savedTab) ? savedTab : 'download');
+(async function pollTools() { if (!$('tab-tools').hidden) await refreshTools(); setTimeout(pollTools, 500); })();
 </script>
 </body>
 </html>

@@ -1,4 +1,4 @@
-"""貼上連結就下載：yt-dlp 的本機網頁介面（只監聽 127.0.0.1）。"""
+"""影片下載、照片與影片工具的本機網頁介面（只監聽 127.0.0.1）。"""
 import json
 import os
 import subprocess
@@ -10,6 +10,8 @@ from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
+
+import tools
 
 WEB_DIR = Path(__file__).resolve().parent
 ROOT = WEB_DIR.parent
@@ -155,7 +157,8 @@ def open_folder(_: dict) -> dict:
     return {}
 
 
-ROUTES = {"/api/download": add_job, "/api/cancel": cancel_job, "/api/open": open_folder}
+ROUTES = {"/api/download": add_job, "/api/cancel": cancel_job, "/api/open": open_folder,
+          **tools.ROUTES}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -183,6 +186,8 @@ class Handler(BaseHTTPRequestHandler):
             with lock:
                 body = {"app": "yt-dlp-web", "jobs": [dict(j) for j in reversed(jobs.values())]}
             return self.reply_json(200, body)
+        if self.path == "/api/tools/state":
+            return self.reply_json(200, tools.state())
         self.reply_json(404, {"error": "not found"})
 
     def do_POST(self) -> None:
@@ -248,6 +253,7 @@ def main() -> None:
         pass
     finally:
         pool.shutdown(wait=False, cancel_futures=True)
+        tools.shutdown()
         with lock:
             running = list(procs.values())
         for proc in running:

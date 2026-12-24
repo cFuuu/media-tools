@@ -1,0 +1,19 @@
+"""開啟 Windows 原生的選擇視窗，把選到的路徑以 JSON 印出。"""
+import json
+import sys
+import tkinter as tk
+from tkinter import filedialog
+
+kind, title, initial = sys.argv[1:4]
+root = tk.Tk()
+root.withdraw()
+# 從瀏覽器觸發時，確保視窗不會被蓋在後面
+root.attributes("-topmost", True)
+root.update()
+if kind == "folder":
+    path = filedialog.askdirectory(parent=root, title=title, initialdir=initial or None)
+else:
+    videos = "*.mp4 *.mov *.mkv *.webm *.avi *.m4v *.wmv *.flv *.ts *.mts *.3gp"
+    path = filedialog.askopenfilename(parent=root, title=title, initialdir=initial or None,
+                                      filetypes=[("影片", videos), ("所有檔案", "*.*")])
+print(json.dumps(path or ""))
