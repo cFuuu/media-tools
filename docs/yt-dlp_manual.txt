@@ -1,0 +1,67 @@
+
+# =============================================================================
+# 依照作業系統下載對應的 yt-dlp main program，並在一個想放置的路徑上創建資料夾
+# Github上面有完整說明
+下載連結: https://github.com/yt-dlp/yt-dlp.git
+指定路徑: C:\Users\username\yt-dlp (可自訂，需全英文)
+
+# =============================================================================
+# 下載 ffmpeg 解壓縮資料夾到自訂路徑: (解壓縮的dir名稱可以改成ffmpeg，方便後續更改PATH)
+下載連結:https://github.com/yt-dlp/FFmpeg-Builds/releases
+
+解壓縮後: C:\Users\username\ffmpeg-master-latest-win64-gpl
+重新命名: C:\Users\username\yt-dlp\ffmpeg
+
+# =============================================================================
+# 新增環境變數，將兩個路徑新增至系統的PATH變數，這樣shell才叫得出這支程式
+# [Win + S] search: path -->  環境變數 --> 系統變數 --> PATH --> 新增 --> 加入以下的路徑
+"C:\Users\username\yt-dlp\"
+"C:\Users\username\yt-dlp\ffmpeg\"
+
+# =============================================================================
+# 開啟Terminal (Powershell、CMD、Bash...)，下commend確認是否有成功
+yt-dlp --version
+ffmpeg --version 
+
+# =============================================================================
+# Download commend: (路徑需換成要下載的地方)
+
+###### 總覽下載內容 ######
+    yt-dlp -F https://youtube.com/shorts/aCgP8BFjrw4
+
+######     MP4     ######
+    yt-dlp --output "C:\Users\username\yt-dlp\download\%(title)s.%(ext)s" --embed-thumbnail --add-metadata --merge-output-format mp4 "https://www.youtube.com/shorts/aCgP8BFjrw4"
+
+######     MP3     ######
+    yt-dlp --output "C:\Users\username\yt-dlp\download\%(title)s.%(ext)s" --embed-thumbnail --add-metadata --extract-audio --audio-format mp3 --audio-quality 320K "https://www.youtube.com/shorts/aCgP8BFjrw4"
+
+###### 其他常用指令 ######
+    ====================================
+    讓輸出影片檔名能跟Youtube上的標題一致
+    --output "%(title)s.%(ext)s"
+    ====================================
+    指定轉檔為mp4格式
+    --merge-output-format mp4
+    ====================================
+    加上縮圖
+    --embed-thumbnail 
+    ====================================
+    加上影片資訊
+    --add-metadata
+    ====================================
+    最後面的引號" "填入YT影片網址
+    ""
+    ==================================================================
+    下載特定畫質影片，ex: 1080p、2160p、1440p、720p等 (替換指令內的數字)
+    -f "bestvideo[height<=1080]+bestaudio[ext=m4a]"
+
+    ====================================
+    下載影片中的指定片段
+    想下載影片內 1 分鐘到 1 分半的內容
+    那就是 --download-sections "*1:00-1:30"
+    --download-sections ["*TIME-TIME"]
+
+    ====================================
+
+
+

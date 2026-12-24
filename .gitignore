@@ -1,0 +1,8 @@
+.venv/
+__pycache__/
+# 下載的影片與第三方執行檔不進版控
+/download/
+/ffmpeg/
+*.exe
+# 個人資料夾路徑
+/config.toml

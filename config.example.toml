@@ -1,0 +1,37 @@
+# 複製成 config.toml 後填入自己的路徑；config.toml 不會進版控。
+# 路徑請用單引號包住，反斜線才不會被當成跳脫字元。
+# 執行腳本時若在命令列指定路徑，會忽略這裡的設定。
+
+[convert_folder_to_jpg]
+folder = ''
+
+[convert_webp_to_jpg]
+folder = ''
+
+[rename_images]
+folder = ''
+
+[export_ios_jpg]
+source = ''
+output = ''
+
+[collect_images]
+# 可填多個來源，例如 ['D:\圖片\A', 'D:\圖片\B']
+sources = []
+target = ''
+
+[copy_listed_images]
+list_file = ''
+source = ''
+target = ''
+
+[copy_new_images]
+source = ''
+check = ''
+target = ''
+
+[copy_images_from_log]
+log_file = ''
+source = ''
+old_base = ''
+new_base = ''

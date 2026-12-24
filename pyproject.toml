@@ -1,0 +1,16 @@
+[project]
+name = "media-tools"
+version = "0.1.0"
+description = "影片下載網頁介面與圖片處理腳本"
+requires-python = ">=3.13"
+dependencies = ["yt-dlp[default,deno]"]
+
+[tool.uv]
+package = false
+# 只使用 uv 自行管理的 Python，避免抓到 conda
+python-preference = "only-managed"
+
+[dependency-groups]
+image = [
+    "pillow>=13.0.0",
+]

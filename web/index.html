@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>影片下載</title>
+<link rel="icon" href="data:,">
+<style>
+:root { color-scheme: light dark; --bg: light-dark(#f4f6f5, #141817); --card: light-dark(#fff, #1e2423);
+  --text: light-dark(#17201e, #e8eeec); --muted: light-dark(#5b6865, #9aa8a4);
+  --line: light-dark(#d5dcda, #34403d); --accent: light-dark(#0b6e5c, #4fc7ac); --bad: light-dark(#b3261e, #ff9a90); }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.6 "Segoe UI", "Microsoft JhengHei", sans-serif; }
+main { max-width: 720px; margin: 0 auto; padding: 48px 20px; }
+h1 { font-size: 28px; margin: 0 0 16px; }
+textarea, select, button { font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; }
+textarea { display: block; width: 100%; min-height: 96px; resize: vertical; border-width: 2px; padding: 14px; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.row { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; margin-top: 14px; }
+label { font-size: 14px; color: var(--muted); }
+label select { display: block; color: var(--text); font-size: 16px; }
+button { cursor: pointer; }
+button:hover { border-color: var(--accent); }
+.primary { background: var(--accent); border-color: var(--accent); color: light-dark(#fff, #06231d); font-weight: 600; margin-left: auto; }
+.hint, .meta { color: var(--muted); font-size: 14px; }
+#msg { color: var(--bad); min-height: 1.6em; margin: 8px 0; }
+.bar-row { display: flex; justify-content: space-between; align-items: center; }
+h2 { font-size: 18px; }
+ul { list-style: none; padding: 0; margin: 0; }
+li { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 14px; margin-bottom: 10px; }
+.top { display: flex; gap: 12px; justify-content: space-between; align-items: start; }
+.title { overflow-wrap: anywhere; font-weight: 600; }
+.top button { flex: none; padding: 2px 10px; font-size: 14px; }
+progress { width: 100%; height: 8px; accent-color: var(--accent); }
+.meta { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.error .meta { color: var(--bad); }
+</style>
+</head>
+<body>
+<main>
+  <h1>影片下載</h1>
+  <form id="form">
+    <textarea id="urls" aria-label="影片連結" placeholder="貼上 YouTube、IG Reels、FB 等連結，貼上後會自動開始下載" autofocus></textarea>
+    <div class="row">
+      <label>格式
+        <select id="format">
+          <option value="best">最高畫質 MP4</option>
+          <option value="1080">1080p MP4（相容性佳）</option>
+          <option value="720">720p MP4</option>
+          <option value="mp3">只要聲音 MP3</option>
+        </select>
+      </label>
+      <label>登入狀態
+        <select id="cookies">
+          <option value="">不使用</option>
+          <option value="firefox">Firefox</option>
+          <option value="edge">Edge</option>
+          <option value="chrome">Chrome</option>
+        </select>
+      </label>
+      <button class="primary">下載</button>
+    </div>
+  </form>
+  <p class="hint">可一次貼多個連結。IG、FB 要求登入時，選一個已登入的瀏覽器；Edge 和 Chrome 常因 cookie 加密而讀取失敗，建議用 Firefox。</p>
+  <p id="msg" role="alert"></p>
+  <div class="bar-row"><h2>下載清單</h2><button id="open" type="button">開啟資料夾</button></div>
+  <p id="empty" class="hint">還沒有下載項目。</p>
+  <ul id="list"></ul>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const LABEL = { queued: '排隊中', starting: '解析連結中', downloading: '下載中', processing: '合併與轉檔中', done: '完成', error: '失敗', cancelled: '已取消' };
+const ENDED = ['done', 'error', 'cancelled'];
+let last = '';
+
+// 記住上次的選項
+for (const id of ['format', 'cookies']) {
+  const saved = localStorage.getItem(id);
+  if (saved !== null) $(id).value = saved;
+  if ($(id).selectedIndex < 0) $(id).selectedIndex = 0;
+  $(id).onchange = () => localStorage.setItem(id, $(id).value);
+}
+
+async function post(path, data = {}) {
+  const res = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-App': 'yt-dlp-web' }, body: JSON.stringify(data) });
+  if (!res.ok) throw new Error((await res.json()).error);
+}
+
+async function submit() {
+  // 分享文字常夾帶說明，只取出其中的網址
+  const urls = [...new Set($('urls').value.match(/https?:\/\/[^\s<>"']+/g) || [])];
+  if (!urls.length) { $('msg').textContent = '找不到連結，請貼上 http 或 https 開頭的網址。'; return; }
+  $('msg').textContent = '';
+  $('urls').value = '';
+  const failed = [];
+  for (const url of urls) {
+    try { await post('/api/download', { url, format: $('format').value, cookies: $('cookies').value }); }
+    catch (e) { failed.push(url); $('msg').textContent = `無法加入下載：${e.message}`; }
+  }
+  if (failed.length) $('urls').value = failed.join('\n');
+  refresh();
+}
+
+function el(tag, cls, text) {
+  const node = document.createElement(tag);
+  if (cls) node.className = cls;
+  if (text) node.textContent = text;
+  return node;
+}
+
+function render(jobs) {
+  $('empty').hidden = jobs.length > 0;
+  $('list').replaceChildren(...jobs.map(j => {
+    const li = el('li', j.status), top = el('div', 'top');
+    top.append(el('div', 'title', j.title || j.url));
+    if (j.status !== 'done') {
+      const ended = ENDED.includes(j.status);
+      const btn = el('button', '', ended ? '重試' : '取消');
+      btn.onclick = () => (ended
+        ? post('/api/download', { url: j.url, format: $('format').value, cookies: $('cookies').value })
+        : post('/api/cancel', { id: j.id })).then(refresh, e => { $('msg').textContent = e.message; });
+      top.append(btn);
+    }
+    li.append(top);
+    if (!ENDED.includes(j.status)) {
+      const bar = el('progress'); bar.max = 100;
+      bar.setAttribute('aria-label', '下載進度');
+      if (j.status === 'downloading') bar.value = j.percent;
+      li.append(bar);
+    }
+    let text = LABEL[j.status];
+    if (j.status === 'downloading') text += ` ${j.percent}%，${j.speed}，剩餘 ${j.eta}`;
+    if (j.status === 'done' && j.file) text += `：${j.file}`;
+    if (j.status === 'error') text += `：${j.error}`;
+    li.append(el('div', 'meta', text));
+    return li;
+  }));
+}
+
+async function refresh() {
+  try {
+    const { jobs } = await (await fetch('/api/jobs')).json();
+    const now = JSON.stringify(jobs);
+    // 內容沒變就不重繪，避免按鈕失去焦點
+    if (now !== last) { last = now; render(jobs); }
+    if ($('msg').dataset.offline) { $('msg').textContent = ''; delete $('msg').dataset.offline; }
+  } catch {
+    $('msg').textContent = '連不上本機程式，請重新執行 start.bat。';
+    $('msg').dataset.offline = '1';
+  }
+}
+
+$('form').onsubmit = e => { e.preventDefault(); submit(); };
+$('urls').onpaste = () => setTimeout(() => { if (/https?:\/\//.test($('urls').value)) submit(); });
+$('open').onclick = () => post('/api/open').catch(e => { $('msg').textContent = e.message; });
+(async function poll() { await refresh(); setTimeout(poll, 700); })();
+</script>
+</body>
+</html>
