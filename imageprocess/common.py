@@ -7,7 +7,7 @@ import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from PIL import Image, ImageOps
+from PIL import Image, ImageOps, UnidentifiedImageError
 from pillow_heif import register_heif_opener
 
 register_heif_opener()
@@ -196,6 +196,12 @@ def plan_copies(files: list[Path], target: Path) -> tuple[list[tuple[Path, Path]
     return items, skipped
 
 
+def reason(error: Exception) -> str:
+    if isinstance(error, UnidentifiedImageError):
+        return "檔案損壞或不是支援的圖片"
+    return str(error)
+
+
 def run_items(plan: Plan, task: Task, action) -> Result:
     """逐一處理；單一檔案失敗只記錄，不影響其他檔案。"""
     result = Result(skipped=plan.skipped)
@@ -209,7 +215,7 @@ def run_items(plan: Plan, task: Task, action) -> Result:
             action(src, dst)
             result.done += 1
         except Exception as e:
-            result.failed.append(f"{src.name}：{e}")
+            result.failed.append(f"{src.name}：{reason(e)}")
         task.update(index / len(plan.items) * 100)
     return result
 

@@ -3,6 +3,8 @@ import argparse
 import json
 import os
 import sys
+import threading
+import time
 import uuid
 from pathlib import Path
 
@@ -12,6 +14,8 @@ from imageprocess.common import (
 )
 
 UNDO_FILE = Path(__file__).resolve().parents[1] / ".state" / "renumber_undo.json"
+# 網頁會定時讀取紀錄，Windows 上讀取中的檔案無法被取代
+log_lock = threading.Lock()
 
 
 def check_safe(folder: Path) -> None:
@@ -51,10 +55,24 @@ def make_plan(opts: dict) -> Plan:
 
 
 def save_log(log: dict) -> None:
-    UNDO_FILE.parent.mkdir(exist_ok=True)
-    temp = UNDO_FILE.with_suffix(".tmp")
-    temp.write_text(json.dumps(log, ensure_ascii=False), encoding="utf-8")
-    temp.replace(UNDO_FILE)
+    with log_lock:
+        UNDO_FILE.parent.mkdir(exist_ok=True)
+        temp = UNDO_FILE.with_suffix(".tmp")
+        temp.write_text(json.dumps(log, ensure_ascii=False), encoding="utf-8")
+        for attempt in range(10):
+            try:
+                temp.replace(UNDO_FILE)
+                return
+            except PermissionError:
+                # 防毒軟體可能短暫占用剛寫入的檔案
+                if attempt == 9:
+                    raise
+                time.sleep(0.1)
+
+
+def load_log() -> dict:
+    with log_lock:
+        return json.loads(UNDO_FILE.read_text(encoding="utf-8"))
 
 
 def restore(log: dict) -> None:
@@ -76,7 +94,8 @@ def restore(log: dict) -> None:
     for old, tmp, _ in entries:
         if tmp.exists():
             os.rename(tmp, old)
-    UNDO_FILE.unlink(missing_ok=True)
+    with log_lock:
+        UNDO_FILE.unlink(missing_ok=True)
 
 
 def run(plan: Plan, task: Task) -> Result:
@@ -98,14 +117,17 @@ def run(plan: Plan, task: Task) -> Result:
             os.rename(tmp, dst)
             task.update(50 + index / len(entries) * 50)
     except OSError as e:
-        restore(log)
+        try:
+            restore(log)
+        except OSError as again:
+            raise ToolError(f"編號中斷且無法自動還原，請關閉使用中的檔案後按「復原」：{again}") from e
         raise ToolError(f"檔案可能正被使用，已全部還原：{e}") from e
     return Result(done=len(entries), skipped=plan.skipped)
 
 
 def last_run() -> dict | None:
     try:
-        log = json.loads(UNDO_FILE.read_text(encoding="utf-8"))
+        log = load_log()
         return {"folder": log["folder"], "count": len(log["files"])}
     except (OSError, ValueError, KeyError):
         return None
@@ -115,7 +137,7 @@ def undo() -> dict:
     info = last_run()
     if not info:
         raise ToolError("沒有可以復原的編號")
-    restore(json.loads(UNDO_FILE.read_text(encoding="utf-8")))
+    restore(load_log())
     return info
 
 

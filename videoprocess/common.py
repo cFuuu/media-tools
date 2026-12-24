@@ -11,7 +11,7 @@ from pathlib import Path
 
 from PIL import Image, ImageOps
 
-from imageprocess.common import Result, Task, ToolError, load_rgb, number
+from imageprocess.common import Result, Task, ToolError, load_rgb, number, reason
 
 LOCAL_BIN = Path(__file__).resolve().parents[1] / "ffmpeg" / "bin"
 
@@ -142,7 +142,7 @@ def render_frames(files: list[Path], size: tuple[int, int], folder: Path, task: 
             result.done += 1
             img.save(folder / f"{result.done:06d}.bmp")
         except Exception as e:
-            result.failed.append(f"{file.name}：{e}")
+            result.failed.append(f"{file.name}：{reason(e)}")
         task.update(index / len(files) * span)
     if not result.done and not task.cancelled:
         raise ToolError("圖片都無法讀取")

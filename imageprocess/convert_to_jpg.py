@@ -10,7 +10,8 @@ from PIL import Image
 
 from imageprocess.common import (
     FORMATS, Plan, Task, ToolError, add_common_args, choice, fresh_folder, integer,
-    is_inside, list_images, load_rgb, name_samples, read_folder, read_path, read_prefix, run_cli, run_items,
+    is_inside, list_images, load_rgb, name_samples, read_folder, read_path, read_prefix, reason, run_cli,
+    run_items,
 )
 
 GPS_TAG = 0x8825
@@ -120,7 +121,7 @@ def trial(plan: Plan, limit: int = 3) -> list[dict]:
                 convert(src, dst, plan.opts)
                 rows.append({"name": src.name, "before": src.stat().st_size, "after": dst.stat().st_size})
             except Exception as e:
-                rows.append({"name": src.name, "error": str(e)})
+                rows.append({"name": src.name, "error": reason(e)})
     return rows
 
 
