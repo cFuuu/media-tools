@@ -4,5 +4,5 @@ __pycache__/
 /download/
 /ffmpeg/
 *.exe
-# 個人資料夾路徑
-/config.toml
+# 工具的本機紀錄（含個人路徑）
+/.state/
