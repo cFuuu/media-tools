@@ -213,6 +213,7 @@ const PACE = value => [
   { key: 'pace_unit', type: 'select', label: '單位', value: 'sec', options: [['sec', '每張停留幾秒'], ['fps', '每秒幾張']] }];
 const LOOP = { key: 'loop', type: 'check', label: '循環播放', value: true };
 const WIDTH = { key: 'width', type: 'number', label: '寬度（像素）', value: 480 };
+const fromFolder = v => !Array.isArray(v.source);
 const numbered = v => v.naming === 'number';
 const PRESETS = {
   high: { quality: 95, max_side: 0, strip_gps: false },
@@ -220,24 +221,24 @@ const PRESETS = {
   share: { quality: 80, max_side: 2048, strip_gps: true },
 };
 const TOOLS = {
-  convert: { tab: 'photo', name: '轉成 JPG', desc: '把 PNG、WebP、HEIC 等圖片轉成 JPG，輸出到新資料夾，原檔不變。保留拍攝日期並轉正方向。',
+  convert: { tab: 'photo', name: '轉成 JPG', desc: '把整個資料夾或選取的圖片（PNG、WebP、HEIC、JFIF 等）轉成 JPG，輸出到新資料夾，原檔不變。保留拍攝日期並轉正方向。',
     fields: [
-      { key: 'source', type: 'folder', label: '圖片資料夾' },
+      { key: 'source', type: 'source', label: '圖片或資料夾' },
       { key: 'preset', type: 'select', label: '畫質', value: 'high', options: [['high', '高畫質'], ['normal', '一般（檔案較小）'], ['share', '分享（縮小並移除位置）'], ['custom', '自訂']] },
       { key: 'naming', type: 'select', label: '檔名', value: 'keep', options: [['keep', '保留原檔名'], ['number', '重新編號']] },
-      RECURSIVE,
+      { ...RECURSIVE, show: fromFolder },
       { key: 'prefix', type: 'text', label: '編號前綴', value: '', show: numbered },
       { key: 'start', type: 'number', label: '起始數字', value: 1, show: numbered },
       { key: 'digits', type: 'number', label: '位數（0 為自動）', value: 4, show: numbered }],
     advanced: [
       { key: 'quality', type: 'number', label: '品質（60–95）', value: 95 },
       { key: 'max_side', type: 'number', label: '長邊上限（0 為不縮小）', value: 0 },
-      { key: 'min_side', type: 'number', label: '略過長邊小於（像素）', value: 0 },
+      { key: 'min_side', type: 'number', label: '略過長邊小於（像素）', value: 0, show: fromFolder },
       { key: 'background', type: 'color', label: '透明背景填色', value: '#ffffff' },
       { key: 'strip_gps', type: 'check', label: '移除 GPS 位置', value: false },
       { key: 'reencode', type: 'check', label: 'JPG 也重新轉存（iPhone 相容）', value: false },
-      { ...EXCLUDE, wide: true },
-      { key: 'formats', type: 'checks', label: '只處理這些格式', value: ['jpg', 'png', 'webp', 'heic', 'bmp', 'tiff'],
+      { ...EXCLUDE, wide: true, show: fromFolder },
+      { key: 'formats', type: 'checks', show: fromFolder, label: '只處理這些格式', value: ['jpg', 'png', 'webp', 'heic', 'bmp', 'tiff'],
         options: [['jpg', 'JPG'], ['png', 'PNG'], ['webp', 'WebP'], ['heic', 'HEIC'], ['bmp', 'BMP'], ['tiff', 'TIFF']] }] },
   renumber: { tab: 'photo', name: '重新編號', desc: '依檔名順序把圖片改成 1、2、3…，每個子資料夾各自從頭編號。會直接更改原檔名，可復原上一次。',
     fields: [
@@ -305,7 +306,7 @@ function syncForm() {
     const box = $('tool-form').querySelector(`[data-key=${f.key}]`);
     if (f.show) box.hidden = !f.show(values);
     const input = box.querySelector('input, select');
-    if (!input || input === document.activeElement || ['folders', 'checks'].includes(f.type)) continue;
+    if (!input || input === document.activeElement || ['source', 'folders', 'checks'].includes(f.type)) continue;
     if (f.type === 'check') input.checked = values[f.key]; else input.value = values[f.key];
   }
 }
@@ -327,6 +328,31 @@ function makeField(f) {
       if (path) { setValue(f.key, path); input.value = path; }
     }));
     box.append(label, row);
+    return box;
+  }
+  if (f.type === 'source') {
+    // 值為文字時是資料夾（或貼上的單一圖片）路徑，為陣列時是選取的圖片
+    const box = el('div', 'wide'), label = el('label', '', f.label), row = el('div', 'path'), input = el('input'), chosen = el('div', 'meta');
+    input.id = `f-${f.key}`; label.htmlFor = input.id;
+    input.placeholder = '按右側按鈕選擇，或直接貼上路徑';
+    input.oninput = () => setValue(f.key, input.value);
+    chosen.style.flex = '1';
+    const clear = button('清除', () => { setValue(f.key, ''); draw(); input.focus(); });
+    const draw = () => {
+      const files = Array.isArray(values[f.key]) ? values[f.key] : null;
+      input.hidden = !!files; chosen.hidden = clear.hidden = !files;
+      input.value = files ? '' : values[f.key];
+      const names = (files || []).slice(0, 5).map(p => p.split('\\').pop()).join('、');
+      chosen.textContent = files ? `已選 ${files.length} 張：${names}${files.length > 5 ? '…' : ''}` : '';
+    };
+    const choose = kind => async () => {
+      const path = await pick(kind, kind === 'images' ? '圖片（可多選）' : '圖片資料夾', [values[f.key]].flat()[0]);
+      if (path.length) { setValue(f.key, path); draw(); }
+    };
+    row.style.flexWrap = 'wrap';
+    row.append(input, chosen, clear, button('選擇圖片', choose('images')), button('選擇資料夾', choose('folder')));
+    box.append(label, row);
+    draw();
     return box;
   }
   if (f.type === 'folders') {

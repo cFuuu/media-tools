@@ -11,7 +11,7 @@ WEB_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(WEB_DIR.parent))
 
 from imageprocess import collect_images, convert_to_jpg, copy_new_images, renumber_images
-from imageprocess.common import Task, ToolError
+from imageprocess.common import CONVERT_EXTS, Task, ToolError
 from videoprocess import images_to_video, make_gif, video_to_images
 
 TOOLS = {
@@ -119,17 +119,20 @@ def open_output(data: dict) -> dict:
 
 def pick(data: dict) -> dict:
     kind, title, initial = data.get("kind"), data.get("title", ""), data.get("initial", "")
-    if kind not in ("folder", "file") or not isinstance(title, str) or not isinstance(initial, str):
+    if kind not in ("folder", "file", "images") or not isinstance(title, str) or not isinstance(initial, str):
         raise ToolError("參數不正確")
     if not pick_lock.acquire(blocking=False):
         raise ToolError("選擇視窗已經開啟，請查看工作列")
     try:
         folder = initial if os.path.isdir(initial) else os.path.dirname(initial)
-        res = subprocess.run([sys.executable, str(WEB_DIR / "pick.py"), kind, title, folder],
+        res = subprocess.run([sys.executable, str(WEB_DIR / "pick.py"), kind, title, folder,
+                              " ".join(f"*{ext}" for ext in CONVERT_EXTS)],
                              capture_output=True, stdin=subprocess.DEVNULL)
         if res.returncode:
             raise ToolError("無法開啟選擇視窗，請直接貼上路徑")
         path = json.loads(res.stdout)
+        if kind == "images":
+            return {"path": [os.path.normpath(p) for p in path]}
         return {"path": os.path.normpath(path) if path else ""}
     finally:
         pick_lock.release()

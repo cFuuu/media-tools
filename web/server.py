@@ -20,7 +20,7 @@ FFMPEG_DIR = ROOT / "ffmpeg" / "bin"
 PORT = int(os.environ.get("YTDLP_WEB_PORT", "18765"))
 BASE_URL = f"http://127.0.0.1:{PORT}"
 ALLOWED_HOSTS = {f"127.0.0.1:{PORT}", f"localhost:{PORT}"}
-MAX_BODY = 64 * 1024
+MAX_BODY = 1024 * 1024
 
 MP4 = ["--merge-output-format", "mp4", "--remux-video", "mp4"]
 FORMATS = {

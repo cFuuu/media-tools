@@ -1,4 +1,4 @@
-"""把各種圖片轉成 JPG，輸出到新資料夾，不更動原檔。"""
+"""把整個資料夾或選取的圖片轉成 JPG，輸出到新資料夾，不更動原檔。"""
 import argparse
 import os
 import re
@@ -9,16 +9,38 @@ from pathlib import Path
 from PIL import Image
 
 from imageprocess.common import (
-    FORMATS, Plan, Task, ToolError, add_common_args, choice, fresh_folder, integer,
-    is_inside, list_images, load_rgb, name_samples, read_folder, read_path, read_prefix, reason, run_cli,
+    CONVERT_EXTS, FORMATS, Plan, Task, ToolError, add_common_args, choice, fresh_folder, integer,
+    is_inside, list_images, load_rgb, name_samples, natural_key, read_file, read_path, read_prefix, reason, run_cli,
     run_items,
 )
 
 GPS_TAG = 0x8825
 
 
+def read_source(opts: dict) -> tuple[Path, list[Path] | None]:
+    """來源可以是一個資料夾，或一張到多張圖片；選資料夾時圖片清單為 None。"""
+    value = opts.get("source")
+    values = value if isinstance(value, list) else [value]
+    if not values:
+        raise ToolError("請選擇圖片或資料夾")
+    if len(values) == 1:
+        path = read_path({"source": values[0]}, "source", "圖片或資料夾")
+        if path.is_dir():
+            return path, None
+    elif any(read_path({"source": v}, "source", "圖片或資料夾").is_dir() for v in values):
+        raise ToolError("一次只能選一個資料夾，也不能和圖片混選")
+    files = {}
+    for item in values:
+        file = read_file({"source": item}, "source", "圖片或資料夾")
+        if file.suffix.lower() not in CONVERT_EXTS:
+            raise ToolError(f"不支援轉換這種格式：{file.name}")
+        files[os.path.normcase(file)] = file
+    files = sorted(files.values(), key=lambda f: natural_key(f.name))
+    return files[0].parent, files
+
+
 def make_plan(opts: dict) -> Plan:
-    source = read_folder(opts, "source", "來源資料夾")
+    source, picked = read_source(opts)
     output = read_path(opts, "output", "輸出資料夾") if opts.get("output") else fresh_folder(source, "_jpg")
     if is_inside(source, output):
         raise ToolError("輸出資料夾不能是來源本身或它的上層")
@@ -42,19 +64,21 @@ def make_plan(opts: dict) -> Plan:
     digits = integer(opts, "digits", 4, 0, 10, "位數")
 
     exts = tuple(ext for f in formats for ext in FORMATS[f])
-    files = list_images(source, opts, exts, skip=output)
+    # 自己選的圖片一律轉換，不套用排除、格式與最小長邊等篩選
+    files = picked or list_images(source, opts, exts, skip=output)
     total = len(files)
-    if min_side:
+    if min_side and not picked:
         files = [f for f in files if not is_small(f, min_side)]
     if not files:
         raise ToolError("沒有符合條件的圖片")
 
     per_folder = {}
     for file in files:
-        per_folder.setdefault(file.parent, []).append(file)
+        # 自己選的圖片可能來自不同資料夾，全部放在同一層
+        target = output if picked else output / file.parent.relative_to(source)
+        per_folder.setdefault(target, []).append(file)
     items = []
-    for folder, group in per_folder.items():
-        target = output / folder.relative_to(source)
+    for target, group in per_folder.items():
         width = digits or len(str(start + len(group) - 1))
         taken = set()
         for index, file in enumerate(group, start=start):
@@ -131,7 +155,7 @@ def run(plan: Plan, task: Task):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("source", help="來源資料夾")
+    parser.add_argument("source", nargs="+", help="一個來源資料夾，或一張到多張圖片（選圖片時不套用篩選參數）")
     parser.add_argument("--output", help="輸出資料夾，預設在來源旁邊建立「名稱_jpg」")
     parser.add_argument("--quality", type=int, default=95, help="品質 60-95")
     parser.add_argument("--max-side", type=int, default=0, help="長邊上限（像素），0 為不縮小")
