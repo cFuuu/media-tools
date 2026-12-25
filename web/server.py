@@ -232,6 +232,17 @@ def already_running() -> bool:
         return False
 
 
+def wait_exit(server: Server) -> None:
+    """在黑色視窗輸入 exit 就停止；沒有輸入來源時直接結束等待，伺服器照常執行。"""
+    for line in sys.stdin or ():
+        if line.strip().lower() == "exit":
+            print("正在停止…", flush=True)
+            server.shutdown()
+            return
+        if line.strip():
+            print("輸入 exit 再按 Enter 可停止。", flush=True)
+
+
 def main() -> None:
     OUT_DIR.mkdir(exist_ok=True)
     show = "--no-browser" not in sys.argv
@@ -244,9 +255,10 @@ def main() -> None:
                 webbrowser.open(BASE_URL)
             return
         sys.exit(f"Port {PORT} 被其他程式占用，可用環境變數 YTDLP_WEB_PORT 換一個。")
-    print(f"介面網址：{BASE_URL}\n下載位置：{OUT_DIR}\n按 Ctrl+C 可停止。", flush=True)
+    print(f"介面網址：{BASE_URL}\n下載位置：{OUT_DIR}\n輸入 exit 再按 Enter 可停止。", flush=True)
     if show:
         webbrowser.open(BASE_URL)
+    threading.Thread(target=wait_exit, args=(server,), daemon=True).start()
     try:
         server.serve_forever()
     except KeyboardInterrupt:

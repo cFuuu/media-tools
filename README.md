@@ -5,7 +5,7 @@
 ## 工作流程
 
 1. **新電腦**：雙擊 `setup.bat`，安裝 uv、ffmpeg 與 Python 套件，完成後登出 Windows 再登入。
-2. **日常使用**：雙擊 `start.bat`，在開啟的網頁操作，關閉黑色視窗即停止。
+2. **日常使用**：雙擊 `start.bat`，在開啟的網頁操作；要停止時，在黑色視窗輸入 `exit` 再按 Enter。
 3. **更新**：網站突然不能下載，或想更新 ffmpeg 時，再執行一次 `setup.bat`，確認能下載後 commit `uv.lock`。
 4. **修改程式**：先用測試資料夾執行確認，再 commit；格式為 `Type: 摘要`。
 
